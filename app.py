@@ -5,31 +5,30 @@ import json
 import glob
 import os
 
-# הגדרות עמוד רחבות - דגם ישראל 2027
+# הגדרות עמוד - ישראל 2027
 st.set_page_config(page_title="בגרות הייטק 360", layout="wide", initial_sidebar_state="collapsed")
 
 def normalize_columns(df):
-    """מנרמל שמות עמודות כדי שהמערכת תזהה נתונים מקבצי משרד החינוך השונים"""
+    """מנוע נרמול עמודות חכם - מזהה מדד 'בגרוטק ללא אנגלית'"""
     mapping = {
-        'סמל מוסד': ['סמל מוסד', 'סמל בית ספר', 'סמל', 'School ID', 'סמל מוסד  '],
-        'שם מוסד': ['שם מוסד', 'שם בית הספר', 'School Name'],
+        'סמל_מוסד': ['סמל מוסד', 'סמל בית ספר', 'סמל', 'סמל מוסד  '],
+        'שם_מוסד': ['שם מוסד', 'שם בית הספר', 'School Name'],
         'מחוז': ['מחוז', 'מחוז תקשוב', 'District', 'מחוז תקשוב '],
         'רשות': ['רשות', 'שם רשות', 'Authority', 'שם רשות '],
-        'מחזור סיום': ['מחזור סיום', 'שנה', 'Year'],
-        'לומדים בי"ב': ['לומדים בי"ב', 'סה"כ בשכבה', 'Cohort', 'לומדים בי""ב'],
-        'בגרוטק ללא אנגלית': [
+        'מחזור_סיום': ['מחזור סיום', 'שנה', 'Year'],
+        'לומדים_יב': ['לומדים בי"ב', 'סה"כ בשכבה', 'Cohort', 'לומדים בי""ב'],
+        'בגרוטק_ללא_אנגלית': [
             'בגרוטק (ללא אנגלית)', 
             'בגרוטק ללא אנגלית', 
             'זכאים לבגרוטק ללא אנגלית',
-            'שיעור הזכאים לבגרות שנבחנו במתמטיקה 5 ומדעי המחשב 5 יח"ל או פיסיקה 5 יח"ל'
+            'שיעור הזכאים לבגרות שנבחנו במתמטיקה 5 ומדעי המחשב 5 יח"ל או פיסיקה 5 יח"ל',
+            'בגרוטק 2024' # תמיכה בקבצי רשות
         ],
-        'בגרוטק כיתה י': ['בגרוטק כיתה י', 'בגרוטק י', 'בנים בכיתה י רשומים', 'כמה בנים בכיתה י רשומים למסלול בגרות הייטק'],
-        'בגרוטק כיתה יא': ['בגרוטק כיתה יא', 'בגרוטק יא', 'בנים בכיתה יא רשומים', 'כמה בנים בכיתה יא רשומים למסלול בגרות הייטק'],
-        'עוברים מתמטיקה 5': ['עוברים מתמטיקה 5', 'מתמטיקה 5 עוברים', 'עוברים במתמטיקה ברמה של 5 יח"ל'],
-        'נכשלים מתמטיקה 5': ['נכשלים מתמטיקה 5', 'מתמטיקה 5 נכשלים', 'לא עברו מתמטיקה 5'],
-        'עוברים פיסיקה 5': ['עוברים פיסיקה 5', 'פיסיקה 5 עוברים', 'עוברים בפיסיקה ברמה של 5 יח"ל'],
-        'עוברים מדעי המחשב 5': ['עוברים מדעי המחשב 5', 'מדמ"ח 5 עוברים', 'עוברים במדעי המחשב ברמה של 5 יח"ל'],
-        'שם המפקח': ['שם המפקח', 'מפקח', 'Supervisor']
+        'bt_grade_10': ['בגרוטק כיתה י', 'בגרוטק י', 'בנים בכיתה י רשומים למסלול בגרות הייטק', 'בגרוטק 2028'],
+        'bt_grade_11': ['בגרוטק כיתה יא', 'בגרוטק יא', 'בנים בכיתה יא רשומים למסלול בגרות הייטק', 'בגרוטק 2027'],
+        'math_pass': ['עוברים מתמטיקה 5', 'מתמטיקה 5 עוברים', 'עוברים במתמטיקה ברמה של 5 יח"ל'],
+        'math_fail': ['נכשלים מתמטיקה 5', 'מתמטיקה 5 נכשלים', 'לא עברו מתמטיקה 5'],
+        'supervisor': ['שם המפקח', 'מפקח', 'Supervisor']
     }
     
     new_cols = {}
@@ -41,8 +40,8 @@ def normalize_columns(df):
                     break
     return df.rename(columns=new_cols)
 
-def load_smart_engine():
-    """מנוע הסריקה של כלל קבצי ה-CSV בתיקייה"""
+def load_data_engine():
+    """סורק את כל קבצי ה-CSV ומבצע Join"""
     historical_frames = []
     flow_frames = []
     
@@ -50,6 +49,7 @@ def load_smart_engine():
     
     for file in csv_files:
         try:
+            # טעינה גמישה של קידודים
             try:
                 df = pd.read_csv(file, encoding='utf-8-sig')
             except:
@@ -58,9 +58,9 @@ def load_smart_engine():
             df = normalize_columns(df)
             cols = df.columns.tolist()
             
-            if 'מחזור סיום' in cols:
+            if 'מחזור_סיום' in cols:
                 historical_frames.append(df)
-            if 'בגרוטק כיתה י' in cols or 'בגרוטק כיתה יא' in cols:
+            if 'bt_grade_10' in cols or 'bt_grade_11' in cols:
                 flow_frames.append(df)
         except:
             continue
@@ -68,29 +68,27 @@ def load_smart_engine():
     hist_all = pd.concat(historical_frames, ignore_index=True) if historical_frames else pd.DataFrame()
     flow_all = pd.concat(flow_frames, ignore_index=True) if flow_frames else pd.DataFrame()
     
-    if not hist_all.empty and 'סמל מוסד' in hist_all.columns:
-        hist_all['סמל מוסד'] = hist_all['סמל מוסד'].astype(str).str.split('.').str[0]
-    if not flow_all.empty and 'סמל מוסד' in flow_all.columns:
-        flow_all['סמל מוסד'] = flow_all['סמל מוסד'].astype(str).str.split('.').str[0]
+    if not hist_all.empty and 'סמל_מוסד' in hist_all.columns:
+        hist_all['סמל_מוסד'] = hist_all['סמל_מוסד'].astype(str).str.split('.').str[0]
+    if not flow_all.empty and 'סמל_מוסד' in flow_all.columns:
+        flow_all['סמל_מוסד'] = flow_all['סמל_מוסד'].astype(str).str.split('.').str[0]
         
     return {
         "historical": hist_all.fillna(0).to_dict(orient='records'),
         "flow": flow_all.fillna(0).to_dict(orient='records')
     }
 
-# הפעלת המנוע והזרקת הנתונים ל-React
-try:
-    data_payload = load_smart_engine()
-except Exception as e:
-    st.error(f"שגיאה בטעינת הנתונים: {e}")
-    data_payload = {"historical": [], "flow": []}
+# עיבוד נתונים
+data_payload = load_data_engine()
 
+# טעינת קוד ה-JSX
 try:
     with open("bagrut_tech_dashboard.jsx", "r", encoding="utf-8") as f:
         react_code = f.read()
 except:
-    react_code = "// Interface logic not found"
+    react_code = "// JSX File Missing"
 
+# יצירת ה-HTML (מטפל בבעיית המסך הלבן ע"י טעינה בטוחה)
 html_code = f"""
 <!DOCTYPE html>
 <html dir="rtl">
@@ -105,13 +103,13 @@ html_code = f"""
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Assistant:wght@200;400;700;800&display=swap');
         * {{ font-family: 'Assistant', sans-serif; }}
-        body {{ background-color: #f8fafc; margin: 0; padding: 0; overflow-x: hidden; }}
+        body {{ background-color: #f8fafc; margin: 0; padding: 0; }}
     </style>
 </head>
 <body>
     <div id="root"></div>
     <script type="text/babel">
-        const GLOBAL_RAW_DATA = {json.dumps(data_payload, ensure_ascii=False)};
+        const GLOBAL_DATA = {json.dumps(data_payload, ensure_ascii=False)};
         {react_code}
         const root = ReactDOM.createRoot(document.getElementById('root'));
         root.render(<App />);
