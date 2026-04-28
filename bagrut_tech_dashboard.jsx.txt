@@ -1,12 +1,6 @@
-const { 
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, 
-  BarChart, Bar, Cell, AreaChart, Area, ComposedChart
-} = window.Recharts;
 
-const { 
-  TrendingUp, Users, Award, BookOpen, Search, Filter, 
-  ArrowRight, AlertCircle, MapPin, School, Target, Zap, Info, TrendingDown, ChevronDown, Layers
-} = window.lucide;
+const { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, BarChart, Bar, Cell, AreaChart, Area } = window.Recharts;
+const { TrendingUp, Users, Award, BookOpen, Filter, ArrowRight, MapPin, School, Target, Zap, Info, TrendingDown, ChevronDown, Layers } = window.lucide;
 
 const App = () => {
   const [filters, setFilters] = React.useState({
@@ -16,89 +10,94 @@ const App = () => {
     schoolId: "הכל"
   });
 
+  // --- מנוע שקלול חכם ---
   const processed = React.useMemo(() => {
-    const hist = GLOBAL_RAW_DATA.historical || [];
-    const flow = GLOBAL_RAW_DATA.flow || [];
+    const hist = GLOBAL_DATA.historical || [];
+    const flow = GLOBAL_DATA.flow || [];
 
     const filterFn = (d) => (
       (filters.district === "הכל" || d["מחוז"] === filters.district) &&
       (filters.authority === "הכל" || d["רשות"] === filters.authority) &&
-      (filters.supervisor === "הכל" || d["שם המפקח"] === filters.supervisor)
+      (filters.supervisor === "הכל" || d["supervisor"] === filters.supervisor)
     );
 
-    let fHist = hist.filter(filterFn);
-    let fFlow = flow.filter(filterFn);
+    const fHist = hist.filter(filterFn);
+    const fFlow = flow.filter(filterFn);
 
-    if (filters.schoolId !== "הכל") {
-        fHist = fHist.filter(s => String(s["סמל מוסד"]) === filters.schoolId);
-        fFlow = fFlow.filter(s => String(s["סמל מוסד"]) === filters.schoolId);
-    }
+    const finalHist = filters.schoolId === "הכל" ? fHist : fHist.filter(s => String(s["סמל_מוסד"]) === filters.schoolId);
+    const finalFlow = filters.schoolId === "הכל" ? fFlow : fFlow.filter(s => String(s["סמל_מוסד"]) === filters.schoolId);
 
+    // אגרגציה לפי שנים (2019-2024)
     const years = [2019, 2020, 2021, 2022, 2023, 2024];
     const trendData = years.map(year => {
-      const rows = fHist.filter(r => Number(r["מחזור סיום"]) === year);
-      const cohort = rows.reduce((acc, r) => acc + (Number(r["לומדים בי\"ב"]) || 0), 0);
-      const btCount = rows.reduce((acc, r) => acc + (Number(r["בגרוטק ללא אנגלית"]) || 0), 0);
+      const yearRows = finalHist.filter(r => Number(r["מחזור_סיום"]) === year);
+      const cohort = yearRows.reduce((acc, r) => acc + (Number(r["לומדים_יב"]) || 0), 0);
+      const btCount = yearRows.reduce((acc, r) => acc + (Number(r["בגרוטק_ללא_אנגלית"]) || 0), 0);
       
       return {
         year,
         btRate: cohort > 0 ? parseFloat(((btCount / cohort) * 100).toFixed(1)) : 0,
-        mathPass: rows.reduce((acc, r) => acc + (Number(r["עוברים מתמטיקה 5"]) || 0), 0),
-        mathFail: rows.reduce((acc, r) => acc + (Number(r["נכשלים מתמטיקה 5"]) || 0), 0),
-        physPass: rows.reduce((acc, r) => acc + (Number(r["עוברים פיסיקה 5"]) || 0), 0),
-        csPass: rows.reduce((acc, r) => acc + (Number(r["עוברים מדעי המחשב 5"]) || 0), 0),
+        mathPass: yearRows.reduce((acc, r) => acc + (Number(r["math_pass"]) || 0), 0),
+        mathFail: yearRows.reduce((acc, r) => acc + (Number(r["math_fail"]) || 0), 0),
         cohort
       };
     });
 
-    const latestYearData = trendData.find(t => t.year === 2024);
-    const cohortRef = latestYearData?.cohort || 1;
-    const sumG11BT = fFlow.reduce((acc, f) => acc + (Number(f["בגרוטק כיתה יא"]) || 0), 0);
-    const sumG10BT = fFlow.reduce((acc, f) => acc + (Number(f["בגרוטק כיתה י"]) || 0), 0);
+    const latestYearData = trendData.find(t => t.year === 2024) || { cohort: 1, btRate: 0 };
+    const cohortRef = latestYearData.cohort || 1;
+    
+    // תחזית 2027 (שימור יא) ו-2028 (שימור י)
+    const sumG11BT = finalFlow.reduce((acc, f) => acc + (Number(f["bt_grade_11"]) || 0), 0);
+    const sumG10BT = finalFlow.reduce((acc, f) => acc + (Number(f["bt_grade_10"]) || 0), 0);
 
     const forecast2027 = parseFloat(((sumG11BT / cohortRef) * 100).toFixed(1));
     const forecast2028 = parseFloat(((sumG10BT / cohortRef) * 100).toFixed(1));
 
+    // בניית ציר זמן Roadmap
     const roadmap = trendData.map(d => ({ ...d, forecast: null }));
     const lastPoint = roadmap[roadmap.length - 1];
     if (lastPoint) lastPoint.forecast = lastPoint.btRate;
     roadmap.push({ year: "2027", forecast: forecast2027, btRate: null });
     roadmap.push({ year: "2028", forecast: forecast2028, btRate: null });
 
-    return { roadmap, trends: trendData, currentRate: lastPoint?.btRate || 0, forecast2028, sumG10BT, sumG11BT };
+    return { roadmap, trends: trendData, currentRate: latestYearData.btRate, forecast2028, sumG10BT };
   }, [filters]);
 
+  // רשימות מסננים דינמיות
   const options = React.useMemo(() => {
-    const hist = GLOBAL_RAW_DATA.historical || [];
-    const districts = ["הכל", ...new Set(hist.map(s => s["מחוז"]))];
-    const authorities = ["הכל", ...new Set(hist.filter(s => filters.district === "הכל" || s["מחוז"] === filters.district).map(s => s["רשות"]))];
-    const supervisors = ["הכל", ...new Set(hist.filter(s => filters.authority === "הכל" || s["רשות"] === filters.authority).map(s => s["שם המפקח"]))];
+    const hist = GLOBAL_DATA.historical || [];
+    const districts = ["הכל", ...new Set(hist.map(s => s["מחוז"]).filter(Boolean))];
+    const authorities = ["הכל", ...new Set(hist.filter(s => filters.district === "הכל" || s["מחוז"] === filters.district).map(s => s["רשות"]).filter(Boolean))];
+    const supervisors = ["הכל", ...new Set(hist.filter(s => filters.authority === "הכל" || s["רשות"] === filters.authority).map(s => s["supervisor"]).filter(Boolean))];
     const schools = ["הכל", ...new Set(hist.filter(s => 
-        (filters.district === "הכל" || s["מחוז"] === filters.district) &&
-        (filters.authority === "הכל" || s["רשות"] === filters.authority)
-      ).map(s => JSON.stringify({id: String(s["סמל מוסד"]), name: s["שם מוסד"]})))].map(s => s === "הכל" ? s : JSON.parse(s));
+      (filters.district === "הכל" || s["מחוז"] === filters.district) &&
+      (filters.authority === "הכל" || s["רשות"] === filters.authority)
+    ).map(s => JSON.stringify({id: String(s["סמל_מוסד"]), name: s["שם_מוסד"]})))].map(s => s === "הכל" ? s : JSON.parse(s));
+    
     return { districts, authorities, supervisors, schools };
-  }, [filters.district, filters.authority]);
+  }, [filters]);
 
   return (
     <div className="max-w-7xl mx-auto p-4 lg:p-8 space-y-10 text-right" dir="rtl">
-      <header className="bg-white/80 backdrop-blur-2xl border border-white p-8 rounded-[3rem] shadow-2xl sticky top-6 z-50">
+      
+      <header className="bg-white border p-8 rounded-[3rem] shadow-xl sticky top-6 z-50">
         <div className="flex flex-col md:flex-row justify-between items-center gap-6 mb-8">
            <div className="flex items-center gap-6">
-              <div className="bg-indigo-600 p-4 rounded-3xl text-white shadow-xl"><Layers size={32} /></div>
+              <div className="bg-indigo-600 p-4 rounded-3xl text-white"><Layers size={32} /></div>
               <div className="text-right">
                  <h1 className="text-3xl font-black text-slate-800 tracking-tight">מערכת בגרות הייטק 360</h1>
-                 <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">בגרוטק ללא אנגלית | דוח אסטרטגי משוקלל</p>
+                 <p className="text-sm font-bold text-slate-400 uppercase tracking-widest">בגרוטק ללא אנגלית | מודל צמיחה אסטרטגי</p>
               </div>
            </div>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-right">
            <FilterSelect label="מחוז" value={filters.district} options={options.districts} onChange={v => setFilters({...filters, district: v, authority: "הכל", supervisor: "הכל", schoolId: "הכל"})} />
            <FilterSelect label="רשות" value={filters.authority} options={options.authorities} onChange={v => setFilters({...filters, authority: v, supervisor: "הכל", schoolId: "הכל"})} />
-           <FilterSelect label="מפקח" value={filters.supervisor} options={options.supervisors} onChange={v => setFilters({...filters, supervisor: v, schoolId: "הכל"})} />
+           <FilterSelect label="מפקח/ת" value={filters.supervisor} options={options.supervisors} onChange={v => setFilters({...filters, supervisor: v, schoolId: "הכל"})} />
            <div className="flex flex-col gap-2">
               <label className="text-[11px] font-black text-slate-400 mr-2 uppercase italic">מוסד לימודים</label>
-              <select className="w-full bg-slate-50 border-none rounded-[1.2rem] py-4 px-6 text-sm font-bold text-slate-700 shadow-inner focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+              <select className="w-full bg-slate-50 border rounded-[1rem] py-3 px-4 text-xs font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
                 value={filters.schoolId} onChange={e => setFilters({...filters, schoolId: e.target.value})}>
                 {options.schools.map(s => <option key={s === "הכל" ? s : s.id} value={s === "הכל" ? s : s.id}>{s === "הכל" ? s : `${s.name} (${s.id})`}</option>)}
               </select>
@@ -107,57 +106,49 @@ const App = () => {
       </header>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-         <StatCard title={"זכאות בגרוטק (נוכחי)"} value={`${processed.currentRate}%`} icon={<Award className="text-indigo-600" />} />
+         <StatCard title="זכאות נוכחית (משוקלל)" value={`${processed.currentRate}%`} icon={<Award className="text-indigo-600" />} />
          <StatCard title="יעד אסטרטגי 2028" value={`${processed.forecast2028}%`} icon={<Target className="text-amber-500" />} highlight />
-         <StatCard title="מצבת כיתה י' במסלול" value={processed.sumG10BT} icon={<Users className="text-emerald-600" />} />
+         <StatCard title="תלמידי כיתה י' במסלול" value={processed.sumG10BT} icon={<Users className="text-emerald-600" />} />
       </div>
 
-      <div className="bg-white p-12 rounded-[4rem] border border-slate-200 shadow-sm relative overflow-hidden">
-         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-16 gap-6">
-            <div className="text-right">
-              <h3 className="text-3xl font-black text-slate-800">מפת דרכים אסטרטגית: 2019-2028</h3>
-              <p className="text-md text-slate-500 font-medium italic mt-2">שקלול נתוני אמת מול תחזית מיצוי מצבת תלמידים (0% נשירה)</p>
-            </div>
-            <div className="flex gap-6 bg-slate-50 p-5 rounded-[2rem] border border-slate-100 shadow-inner">
-               <LegendBadge color="#4F46E5" label="נתוני אמת" />
-               <LegendBadge color="#F59E0B" label="תחזית אסטרטגית" dashed />
-            </div>
-         </div>
+      <div className="bg-white p-12 rounded-[4rem] border shadow-sm relative">
+         <h3 className="text-3xl font-black text-slate-800 text-right mb-2">מפת דרכים אסטרטגית: 2019-2028</h3>
+         <p className="text-md text-slate-500 font-medium italic mt-2 text-right mb-12">שקלול נתוני אמת מול תחזית מיצוי מצבת תלמידים (0% נשירה)</p>
          <div className="h-[550px]">
             <ResponsiveContainer width="100%" height="100%">
                <LineChart data={processed.roadmap} margin={{ top: 20, right: 40, left: 20, bottom: 20 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                  <XAxis dataKey="year" tick={{fontWeight: 800, fill: '#94A3B8', fontSize: 14}} axisLine={false} tickLine={false} />
-                  <YAxis unit="%" tick={{fill: '#94A3B8'}} axisLine={false} tickLine={false} />
-                  <Tooltip contentStyle={{borderRadius: '24px', border: 'none', boxShadow: '0 25px 50px -12px rgb(0 0 0 / 0.25)', padding: '24px'}} />
-                  <Line type="monotone" dataKey="btRate" stroke="#4F46E5" strokeWidth={8} dot={{ r: 10, fill: '#4F46E5', strokeWidth: 4, stroke: '#fff' }} connectNulls />
-                  <Line type="monotone" dataKey="forecast" stroke="#F59E0B" strokeWidth={8} strokeDasharray="18 18" dot={{ r: 10, fill: '#F59E0B', strokeWidth: 4, stroke: '#fff' }} connectNulls />
+                  <XAxis dataKey="year" tick={{fontWeight: 800, fill: '#94A3B8', fontSize: 14}} axisLine={false} />
+                  <YAxis unit="%" tick={{fill: '#94A3B8'}} axisLine={false} />
+                  <Tooltip contentStyle={{borderRadius: '24px', border: 'none', boxShadow: '0 25px 50px -12px rgb(0 0 0 / 0.1)', padding: '24px'}} />
+                  <Line type="monotone" dataKey="btRate" name="זכאות בפועל" stroke="#4F46E5" strokeWidth={8} dot={{ r: 8, fill: '#4F46E5', strokeWidth: 3, stroke: '#fff' }} connectNulls />
+                  <Line type="monotone" dataKey="forecast" name="תחזית אסטרטגית" stroke="#F59E0B" strokeWidth={8} strokeDasharray="15 15" dot={{ r: 8, fill: '#F59E0B', strokeWidth: 3, stroke: '#fff' }} connectNulls />
                </LineChart>
             </ResponsiveContainer>
          </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-         <div className="bg-white p-12 rounded-[4rem] border border-slate-200 shadow-sm flex flex-col">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 text-right">
+         <div className="bg-white p-12 rounded-[4rem] border flex flex-col">
             <h4 className="text-2xl font-black text-slate-800 mb-10 flex items-center gap-4 text-right">
                <TrendingDown className="text-rose-500" size={32} /> אי-הצלחה לאורך השנים (נכשלים)
             </h4>
-            <div className="h-[350px]">
+            <div className="h-[300px]">
                <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={processed.trends}>
-                     <XAxis dataKey="year" tick={{fontWeight: 700}} axisLine={false} tickLine={false} />
-                     <YAxis axisLine={false} tickLine={false} />
+                     <XAxis dataKey="year" tick={{fontWeight: 700}} axisLine={false} />
+                     <YAxis axisLine={false} />
                      <Tooltip cursor={{fill: '#F8FAFC'}} />
-                     <Bar dataKey="mathFail" name="נכשלו במתמטיקה 5" fill="#EF4444" radius={[14, 14, 0, 0]} barSize={60} />
+                     <Bar dataKey="mathFail" name="נכשלו במתמטיקה 5" fill="#EF4444" radius={[12, 12, 0, 0]} barSize={60} />
                   </BarChart>
                </ResponsiveContainer>
             </div>
          </div>
-         <div className="bg-white p-12 rounded-[4rem] border border-slate-200 shadow-sm flex flex-col">
+         <div className="bg-white p-12 rounded-[4rem] border flex flex-col">
             <h4 className="text-2xl font-black text-slate-800 mb-10 flex items-center gap-4 text-right">
                <TrendingUp className="text-emerald-500" size={32} /> מגמות צמיחה (עוברים בהצלחה)
             </h4>
-            <div className="h-[350px]">
+            <div className="h-[300px]">
                <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={processed.trends}>
                      <defs>
@@ -165,8 +156,8 @@ const App = () => {
                            <stop offset="5%" stopColor="#10B981" stopOpacity={0.2}/><stop offset="95%" stopColor="#10B981" stopOpacity={0}/>
                         </linearGradient>
                      </defs>
-                     <XAxis dataKey="year" tick={{fontWeight: 700}} axisLine={false} tickLine={false} />
-                     <YAxis axisLine={false} tickLine={false} />
+                     <XAxis dataKey="year" tick={{fontWeight: 700}} axisLine={false} />
+                     <YAxis axisLine={false} />
                      <Tooltip />
                      <Area type="monotone" dataKey="mathPass" name="עוברים מתמטיקה 5" stroke="#10B981" fill="url(#successGrad)" strokeWidth={5} />
                   </AreaChart>
@@ -175,7 +166,7 @@ const App = () => {
          </div>
       </div>
 
-      <footer className="py-20 text-center text-slate-400 text-[11px] font-black border-t border-slate-200 mt-12 uppercase tracking-[0.8em]">
+      <footer className="py-20 text-center text-slate-400 text-[11px] font-black border-t mt-12 uppercase tracking-[0.6em]">
          Israel Real 2027 Dashboard System | Unified Data Engine
       </footer>
     </div>
@@ -185,20 +176,17 @@ const App = () => {
 const FilterSelect = ({ label, value, options, onChange }) => (
   <div className="flex flex-col gap-3 text-right">
     <label className="text-[11px] font-black text-slate-400 mr-2 uppercase italic tracking-wider">{label}</label>
-    <div className="relative group text-right">
-      <select value={value} onChange={(e) => onChange(e.target.value)}
-        className="w-full bg-slate-50 border-none rounded-[1.2rem] py-4 px-6 text-sm font-bold text-slate-700 shadow-inner focus:ring-2 focus:ring-indigo-500 outline-none appearance-none cursor-pointer transition-all hover:bg-slate-100 text-right">
-        {options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-      </select>
-      <ChevronDown className="absolute left-5 top-4 text-slate-400 pointer-events-none" size={20} />
-    </div>
+    <select value={value} onChange={(e) => onChange(e.target.value)}
+      className="w-full bg-slate-50 border rounded-[1rem] py-3 px-4 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none cursor-pointer transition-all hover:bg-slate-100 text-right">
+      {options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+    </select>
   </div>
 );
 
 const StatCard = ({ title, value, icon, highlight }) => (
-  <div className={`p-12 rounded-[3.8rem] border transition-all hover:scale-[1.05] cursor-default group ${highlight ? 'bg-indigo-600 border-indigo-500 text-white shadow-3xl shadow-indigo-200' : 'bg-white border-slate-200 hover:shadow-xl'}`}>
+  <div className={`p-12 rounded-[3.8rem] border transition-all hover:scale-[1.05] cursor-default group ${highlight ? 'bg-indigo-600 border-indigo-500 text-white shadow-3xl' : 'bg-white shadow-xl'}`}>
     <div className="flex justify-between items-start mb-8 text-right">
-      <div className={`p-5 rounded-[1.8rem] transition-colors ${highlight ? 'bg-white/10 text-white' : 'bg-slate-50 text-slate-600 group-hover:bg-indigo-50'}`}>{icon}</div>
+      <div className={`p-5 rounded-[1.8rem] ${highlight ? 'bg-white/10 text-white' : 'bg-slate-50 text-slate-600'}`}>{icon}</div>
     </div>
     <h4 className={`text-xs font-black uppercase tracking-wider mb-4 text-right ${highlight ? 'text-indigo-100' : 'text-slate-400'}`}>{title}</h4>
     <div className={`text-5xl font-black leading-tight text-right ${highlight ? 'text-white' : 'text-slate-900'}`}>{value}</div>
@@ -208,7 +196,7 @@ const StatCard = ({ title, value, icon, highlight }) => (
 const LegendBadge = ({ color, label, dashed }) => (
   <div className="flex items-center gap-4 text-right">
     <div className={`w-12 h-2.5 rounded-full ${dashed ? 'border-t-4 border-dashed' : ''}`} style={{ backgroundColor: dashed ? 'transparent' : color, borderColor: color }}></div>
-    <span className="text-[13px] font-black text-slate-700 uppercase tracking-tight text-right">{label}</span>
+    <span className="text-[13px] font-black text-slate-700 uppercase tracking-tight">{label}</span>
   </div>
 );
 
